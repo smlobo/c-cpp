@@ -9,8 +9,8 @@ file(MAKE_DIRECTORY "${output_directory}")
 file(REMOVE "${OUTPUT}")
 
 set(compiler_command "${COMPILER}" "${INPUT}" -a)
-if (OPTIMIZE)
-    list(APPEND compiler_command -O)
+if (DEFINED OPTIONS AND NOT OPTIONS STREQUAL "")
+    list(APPEND compiler_command ${OPTIONS})
 endif()
 
 execute_process(

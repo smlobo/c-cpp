@@ -25,6 +25,7 @@
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/StringRef.h"
+#include <llvm/IR/Intrinsics.h>
 #include "llvm/Support/Casting.h"
 #include <algorithm>
 #include <string>
@@ -33,6 +34,7 @@ using namespace mlir;
 using namespace mlir::toy;
 
 #include "Dialect.cpp.inc"
+#include "ShapeInferenceOpInterfaces.cpp.inc"
 
 /// This class defines the interface for handling inlining with Toy operations.
 /// We simply inherit from the base interface class and override
@@ -247,6 +249,12 @@ mlir::ParseResult AddOp::parse(mlir::OpAsmParser &parser,
   return parseBinaryOp(parser, result);
 }
 
+/// Infer the output shape of the AddOp, this is required by the shape inference
+/// interface.
+void AddOp::inferShapes() {
+  getResult().setType(getLhs().getType());
+}
+
 void AddOp::print(mlir::OpAsmPrinter &p) { printBinaryOp(p, *this); }
 
 //===----------------------------------------------------------------------===//
@@ -288,10 +296,6 @@ MutableOperandRange GenericCallOp::getArgOperandsMutable() {
 // CastOp
 //===----------------------------------------------------------------------===//
 
-/// Infer the output shape of the CastOp, this is required by the shape
-/// inference interface.
-// void CastOp::inferShapes() { getResult().setType(getInput().getType()); }
-
 /// Returns true if the given set of input and result types are compatible with
 /// this cast operation. This is required by the `CastOpInterface` to verify
 /// this operation and provide other additional utilities.
@@ -305,6 +309,12 @@ bool CastOp::areCastCompatible(TypeRange inputs, TypeRange outputs) {
     return false;
   // The shape is required to match if both types are ranked.
   return !input.hasRank() || !output.hasRank() || input == output;
+}
+
+/// Infer the output shape of the CastOp, this is required by the shape
+/// inference interface.
+void CastOp::inferShapes() {
+  getResult().setType(getInput().getType());
 }
 
 //===----------------------------------------------------------------------===//
@@ -356,6 +366,12 @@ void MulOp::build(mlir::OpBuilder &builder, mlir::OperationState &state,
 mlir::ParseResult MulOp::parse(mlir::OpAsmParser &parser,
                                mlir::OperationState &result) {
   return parseBinaryOp(parser, result);
+}
+
+/// Infer the output shape of the MulOp, this is required by the shape inference
+/// interface.
+void MulOp::inferShapes() {
+  getResult().setType(getLhs().getType());
 }
 
 void MulOp::print(mlir::OpAsmPrinter &p) { printBinaryOp(p, *this); }
@@ -420,6 +436,22 @@ llvm::LogicalResult TransposeOp::verify() {
            << "expected result shape to be a transpose of the input";
   }
   return mlir::success();
+}
+
+/// Infer the output shape of the TransposeOp, this is required by the shape inference
+/// interface.
+void TransposeOp::inferShapes() {
+  auto inputType = llvm::dyn_cast<mlir::RankedTensorType>(getInput().getType());
+  // An unranked input doesn't provide dimensions to reverse.
+  if (!inputType)
+    return;
+
+  llvm::SmallVector<int64_t> resultShape(
+      inputType.getShape().rbegin(), inputType.getShape().rend());
+
+  auto resultType = mlir::RankedTensorType::get(resultShape, inputType.getElementType());
+
+  getResult().setType(resultType);
 }
 
 //===----------------------------------------------------------------------===//

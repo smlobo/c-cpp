@@ -37,22 +37,46 @@ std::filesystem::path fileName;
 bool optimize = false;
 bool debug = false;
 bool ast_dump = false;
+static bool canonicalize = true;
+static bool opt_inline = true;
+static bool shape_inference = true;
 
+enum {
+    OPT_CANONICALIZE = 256,
+    OPT_INLINE,
+    OPT_SHAPE_INFERENCE,
+};
 static struct option long_options[] = {
-    {"help",      no_argument,       0, 'h'},
-    {"optimize",  no_argument,       0, 'O'},
-    {"ast-dump",  no_argument,       0, 'a'},
-    {"debug",     no_argument,       0, 'd'},
-    {0, 0, 0, 0}
+    {"help",            no_argument,        nullptr, 'h'},
+    {"optimize",        no_argument,        nullptr, 'O'},
+    {"ast-dump",        no_argument,        nullptr, 'a'},
+    {"debug",           no_argument,        nullptr, 'd'},
+    {"canonicalize",    required_argument,  nullptr, OPT_CANONICALIZE},
+    {"inline",          required_argument,  nullptr, OPT_INLINE},
+    {"shape-inference", required_argument,  nullptr, OPT_SHAPE_INFERENCE},
+    {nullptr,           no_argument,        nullptr, 0}
 };
 
 static void printUsage(int argc, char *argv[]) {
     std::cerr << "Usage: " << argv[0] << " [-O] [-a] [-d] <file.mt>" << std::endl;
 }
 
+static bool parseYesNoOptions(bool& value, const char* optarg,  const struct option& option) {
+    if (strcasecmp(optarg, "yes") == 0 || strcasecmp(optarg, "y") == 0) {
+        value = true;
+    } else if (strcasecmp(optarg, "no") == 0 || strcasecmp(optarg, "n") == 0) {
+        value = false;
+    } else {
+        std::cerr << "Invalid value for --" << option.name << ": " << optarg << '\n';
+        return false;
+    }
+    return true;
+}
+
 static bool parseOptions(int argc, char* argv[]) {
     int opt;
-    while ((opt = getopt_long(argc, argv, "hOad", long_options, nullptr)) != -1) {
+    int optionIndex = 0;
+    while ((opt = getopt_long(argc, argv, "hOad", long_options, &optionIndex)) != -1) {
         switch (opt) {
             case 'h':
                 printUsage(argc, argv);
@@ -65,6 +89,21 @@ static bool parseOptions(int argc, char* argv[]) {
                 break;
             case 'a':
                 ast_dump = true;
+                break;
+            case OPT_CANONICALIZE:
+                if (!parseYesNoOptions(canonicalize, optarg, long_options[optionIndex])) {
+                    return false;
+                }
+                break;
+            case OPT_INLINE:
+                if (!parseYesNoOptions(opt_inline, optarg, long_options[optionIndex])) {
+                    return false;
+                }
+                break;
+        case OPT_SHAPE_INFERENCE:
+                if (!parseYesNoOptions(shape_inference, optarg, long_options[optionIndex])) {
+                    return false;
+                }
                 break;
             default:
                 printUsage(argc, argv);
@@ -98,7 +137,7 @@ static bool parseOptions(int argc, char* argv[]) {
     return true;
 }
 
-static int dumpMLIR(std::string namePrefix,
+static int dumpMLIR(const std::string& namePrefix,
     std::vector<std::unique_ptr<FunctionAST>> &functions) {
     const std::string outputFile = namePrefix + ".mlir";
     std::cerr << "Writing module to: " << outputFile << std::endl;
@@ -126,11 +165,17 @@ static int dumpMLIR(std::string namePrefix,
                 break;
             }
         }
-        if (hasMain)
+        if (opt_inline && hasMain)
             pm.addPass(mlir::createInlinerPass());
 
+        // Add the tensor shape inference pass
+        if (shape_inference)
+            pm.addNestedPass<mlir::toy::FuncOp>(mlir::toy::createShapeInferencePass());
+
         // Add a run of the canonicalizer to optimize the mlir module.
-        pm.addNestedPass<mlir::toy::FuncOp>(mlir::createCanonicalizerPass());
+        if (canonicalize)
+            pm.addNestedPass<mlir::toy::FuncOp>(mlir::createCanonicalizerPass());
+
         if (mlir::failed(pm.run(module)))
             return 4;
     }
