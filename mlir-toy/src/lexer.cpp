@@ -3,11 +3,10 @@
 //
 
 #include "lexer.h"
+#include "main.h"
 
 #include <fstream>
 #include <string>
-
-extern std::ifstream inputFile;
 
 std::string IdentifierStr; // Filled in if tok_identifier
 double NumVal; // Filled in if tok_number

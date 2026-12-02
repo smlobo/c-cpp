@@ -3,6 +3,7 @@
 //
 
 #include "Dialect.h"
+#include "main.h"
 
 #include "mlir/IR/PatternMatch.h"
 
@@ -35,6 +36,8 @@ struct SimplifyRedundantReshape : public mlir::OpRewritePattern<mlir::toy::Resha
             return mlir::failure();
 
         // Redundant reshape.
+        if (debug)
+            llvm::errs() << "[SimplifyRedundantReshape] replace: " << *op << ", with: " << reshapeInput << "\n";
         rewriter.replaceOp(op, {reshapeInput});
 
         return mlir::success();

@@ -24,6 +24,7 @@ add_executable(mlir-toyc
         src/FoldConstantReshape.cpp
         src/ReshapeOpCanonicalization.cpp
         src/ShapeInferencePass.cpp
+        src/DumpFunctionPass.cpp
 )
 
 target_compile_features(mlir-toyc PRIVATE cxx_std_20)

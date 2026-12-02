@@ -3,6 +3,7 @@
 //
 
 #include "Dialect.h"
+#include "main.h"
 
 #include "mlir/IR/PatternMatch.h"
 
@@ -45,6 +46,8 @@ struct FoldConstantReshape : public mlir::OpRewritePattern<mlir::toy::ReshapeOp>
         auto reshapedValue = constantValue.reshape(reshapeResultType);
         auto foldedConstant = mlir::toy::ConstantOp::create(
             rewriter, op.getLoc(), reshapedValue);
+        if (debug)
+            llvm::errs() << "[FoldConstantReshape] replace: " << *op << ", with: " << foldedConstant << "\n";
         rewriter.replaceOp(op, foldedConstant.getResult());
 
         return mlir::success();

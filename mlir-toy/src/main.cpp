@@ -6,7 +6,6 @@
 
 #include <getopt.h>
 
-#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -21,11 +20,11 @@
 
 #include "ast.h"
 #include "Dialect.h"
+#include "DumpFunctionPass.h"
 #include "lexer.h"
 #include "MLIRGen.h"
 #include "parser.h"
-
-std::ifstream inputFile;
+#include "ShapeInferencePass.h"
 
 std::unique_ptr<llvm::FunctionPassManager> TheFPM;
 std::unique_ptr<llvm::LoopAnalysisManager> TheLAM;
@@ -33,8 +32,9 @@ std::unique_ptr<llvm::FunctionAnalysisManager> TheFAM;
 std::unique_ptr<llvm::CGSCCAnalysisManager> TheCGAM;
 std::unique_ptr<llvm::ModuleAnalysisManager> TheMAM;
 
-std::filesystem::path fileName;
-bool optimize = false;
+std::ifstream inputFile;
+static std::filesystem::path fileName;
+static bool optimize = false;
 bool debug = false;
 bool ast_dump = false;
 static bool canonicalize = true;
@@ -61,7 +61,7 @@ static void printUsage(int argc, char *argv[]) {
     std::cerr << "Usage: " << argv[0] << " [-O] [-a] [-d] <file.mt>" << std::endl;
 }
 
-static bool parseYesNoOptions(bool& value, const char* optarg,  const struct option& option) {
+static bool parseYesNoOptions(bool& value, const option& option) {
     if (strcasecmp(optarg, "yes") == 0 || strcasecmp(optarg, "y") == 0) {
         value = true;
     } else if (strcasecmp(optarg, "no") == 0 || strcasecmp(optarg, "n") == 0) {
@@ -91,17 +91,17 @@ static bool parseOptions(int argc, char* argv[]) {
                 ast_dump = true;
                 break;
             case OPT_CANONICALIZE:
-                if (!parseYesNoOptions(canonicalize, optarg, long_options[optionIndex])) {
+                if (!parseYesNoOptions(canonicalize, long_options[optionIndex])) {
                     return false;
                 }
                 break;
             case OPT_INLINE:
-                if (!parseYesNoOptions(opt_inline, optarg, long_options[optionIndex])) {
+                if (!parseYesNoOptions(opt_inline, long_options[optionIndex])) {
                     return false;
                 }
                 break;
-        case OPT_SHAPE_INFERENCE:
-                if (!parseYesNoOptions(shape_inference, optarg, long_options[optionIndex])) {
+            case OPT_SHAPE_INFERENCE:
+                if (!parseYesNoOptions(shape_inference, long_options[optionIndex])) {
                     return false;
                 }
                 break;
@@ -137,8 +137,7 @@ static bool parseOptions(int argc, char* argv[]) {
     return true;
 }
 
-static int dumpMLIR(const std::string& namePrefix,
-    std::vector<std::unique_ptr<FunctionAST>> &functions) {
+static int dumpMLIR(const std::string& namePrefix, std::vector<std::unique_ptr<FunctionAST>> &functions) {
     const std::string outputFile = namePrefix + ".mlir";
     std::cerr << "Writing module to: " << outputFile << std::endl;
 
@@ -150,11 +149,18 @@ static int dumpMLIR(const std::string& namePrefix,
     if (!module)
         return 1;
 
+    // Mutex for serializing DumpFunctionPass
+    std::mutex functionDumpMutex;
+
     if (optimize) {
         mlir::PassManager pm(module->getName());
         // Apply any generic pass manager command line options and run the pipeline.
         // if (mlir::failed(mlir::applyPassManagerCLOptions(pm)))
         //     return 4;
+
+        if (debug)
+            pm.addNestedPass<mlir::toy::FuncOp>(std::make_unique<DumpFunctionPass>(
+                "Before InlinerPass", functionDumpMutex));
 
         // Inline into main when it exists. Without a main function, the
         // inliner can remove otherwise unreferenced private functions.
@@ -168,13 +174,25 @@ static int dumpMLIR(const std::string& namePrefix,
         if (opt_inline && hasMain)
             pm.addPass(mlir::createInlinerPass());
 
+        if (debug)
+            pm.addNestedPass<mlir::toy::FuncOp>(std::make_unique<DumpFunctionPass>(
+                "After InlinerPass; Before ShapeInferencePass", functionDumpMutex));
+
         // Add the tensor shape inference pass
         if (shape_inference)
-            pm.addNestedPass<mlir::toy::FuncOp>(mlir::toy::createShapeInferencePass());
+            pm.addNestedPass<mlir::toy::FuncOp>(std::make_unique<ShapeInferencePass>());
+
+        if (debug)
+            pm.addNestedPass<mlir::toy::FuncOp>(std::make_unique<DumpFunctionPass>(
+                "After ShapeInferencePass; Before CanonicalizationPass", functionDumpMutex));
 
         // Add a run of the canonicalizer to optimize the mlir module.
         if (canonicalize)
             pm.addNestedPass<mlir::toy::FuncOp>(mlir::createCanonicalizerPass());
+
+        if (debug)
+            pm.addNestedPass<mlir::toy::FuncOp>(std::make_unique<DumpFunctionPass>(
+                "After CanonicalizationPass", functionDumpMutex));
 
         if (mlir::failed(pm.run(module)))
             return 4;

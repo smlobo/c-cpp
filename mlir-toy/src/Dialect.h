@@ -35,9 +35,4 @@
 #define GET_OP_CLASSES
 #include "Ops.h.inc"
 
-namespace mlir::toy
-{
-    std::unique_ptr<Pass> createShapeInferencePass();
-}
-
 #endif // MLIR_TUTORIAL_TOY_DIALECT_H_

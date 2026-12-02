@@ -11,7 +11,7 @@
 #include "llvm/Analysis/LoopAnalysisManager.h"
 #include "llvm/IR/PassManager.h"
 
-extern bool optimize;
+extern std::ifstream inputFile;
 extern bool debug;
 extern bool ast_dump;
 
