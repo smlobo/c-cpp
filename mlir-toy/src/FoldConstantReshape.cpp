@@ -46,8 +46,19 @@ struct FoldConstantReshape : public mlir::OpRewritePattern<mlir::toy::ReshapeOp>
         auto reshapedValue = constantValue.reshape(reshapeResultType);
         auto foldedConstant = mlir::toy::ConstantOp::create(
             rewriter, op.getLoc(), reshapedValue);
-        if (debug)
-            llvm::errs() << "[FoldConstantReshape] replace: " << *op << ", with: " << foldedConstant << "\n";
+        if (debug) {
+            llvm::errs().changeColor(llvm::raw_ostream::BRIGHT_MAGENTA, true);
+            llvm::errs() << "[FoldConstantReshape] ";
+            llvm::errs().resetColor();
+            llvm::errs() << "replace: ";
+            llvm::errs().changeColor(llvm::raw_ostream::BRIGHT_RED, true);
+            llvm::errs() << *op;
+            llvm::errs().resetColor();
+            llvm::errs() << ", with: ";
+            llvm::errs().changeColor(llvm::raw_ostream::BRIGHT_GREEN, true);
+            llvm::errs() << foldedConstant << "\n";
+            llvm::errs().resetColor();
+        }
         rewriter.replaceOp(op, foldedConstant.getResult());
 
         return mlir::success();

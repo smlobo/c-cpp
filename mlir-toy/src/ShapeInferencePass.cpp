@@ -4,11 +4,10 @@
 
 #include "ShapeInferencePass.h"
 
+#include "main.h"
+
 void ShapeInferencePass::runOnOperation() {
     mlir::toy::FuncOp function = getOperation();
-
-    // llvm::errs() << "Shape inference for:" << function->getName() << "; " << function.getSymName() << "; " <<
-    //     function->getNumOperands() << "\n";
 
     // function->dumpPretty();
     function.walk([&](mlir::Operation *op) {
@@ -25,9 +24,18 @@ void ShapeInferencePass::runOnOperation() {
             return;
         }
 
-        // Ask the operation to infer its output shapes.
-        // llvm::errs() << "Inferring shape for: " << *op << "\n";
+        if (debug) {
+            llvm::errs().changeColor(llvm::raw_ostream::BRIGHT_BLUE, true);
+            llvm::errs() << "[ShapeInferencePass] ";
+            llvm::errs().resetColor();
+            llvm::errs() << "shape of: ";
+            llvm::errs().changeColor(llvm::raw_ostream::BRIGHT_RED, true);
+            llvm::errs() << *op;
+            llvm::errs().resetColor();
+            llvm::errs() << " ~> ";
+        }
 
+        // Ask the operation to infer its output shapes.
         /// We check if an operation has a particular interface by casting.
         if (mlir::toy::ShapeInference shapeOp = llvm::dyn_cast<mlir::toy::ShapeInference>(op)) {
             shapeOp.inferShapes();
@@ -35,6 +43,12 @@ void ShapeInferencePass::runOnOperation() {
             op->emitError("unable to infer shape of operation without shape "
                           "inference interface");
             return signalPassFailure();
+        }
+
+        if (debug) {
+            llvm::errs().changeColor(llvm::raw_ostream::BRIGHT_GREEN, true);
+            llvm::errs() << *op << "\n";
+            llvm::errs().resetColor();
         }
     });
 }

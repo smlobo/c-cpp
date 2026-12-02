@@ -36,8 +36,19 @@ struct SimplifyRedundantReshape : public mlir::OpRewritePattern<mlir::toy::Resha
             return mlir::failure();
 
         // Redundant reshape.
-        if (debug)
-            llvm::errs() << "[SimplifyRedundantReshape] replace: " << *op << ", with: " << reshapeInput << "\n";
+        if (debug) {
+            llvm::errs().changeColor(llvm::raw_ostream::BRIGHT_CYAN, true);
+            llvm::errs() << "[SimplifyRedundantReshape] ";
+            llvm::errs().resetColor();
+            llvm::errs() << "replace: ";
+            llvm::errs().changeColor(llvm::raw_ostream::BRIGHT_RED, true);
+            llvm::errs() << *op;
+            llvm::errs().resetColor();
+            llvm::errs() << ", with: ";
+            llvm::errs().changeColor(llvm::raw_ostream::BRIGHT_GREEN, true);
+            llvm::errs() << reshapeInput << "\n";
+            llvm::errs().resetColor();
+        }
         rewriter.replaceOp(op, {reshapeInput});
 
         return mlir::success();

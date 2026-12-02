@@ -3,6 +3,7 @@
 //
 
 #include "Dialect.h"
+#include "main.h"
 
 #include "mlir/IR/PatternMatch.h"
 
@@ -28,6 +29,19 @@ struct SimplifyRedundantTranspose : public mlir::OpRewritePattern<mlir::toy::Tra
             return mlir::failure();
 
         // Otherwise, we have a redundant transpose. Use the rewriter.
+        if (debug) {
+            llvm::errs().changeColor(llvm::raw_ostream::MAGENTA, true);
+            llvm::errs() << "[SimplifyRedundantTranspose] ";
+            llvm::errs().resetColor();
+            llvm::errs() << "replace: ";
+            llvm::errs().changeColor(llvm::raw_ostream::BRIGHT_RED, true);
+            llvm::errs() << *op;
+            llvm::errs().resetColor();
+            llvm::errs() << ", with: ";
+            llvm::errs().changeColor(llvm::raw_ostream::BRIGHT_GREEN, true);
+            llvm::errs() << transposeInputOp.getOperand() << "\n";
+            llvm::errs().resetColor();
+        }
         rewriter.replaceOp(op, {transposeInputOp.getOperand()});
         return mlir::success();
     }

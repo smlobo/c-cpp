@@ -192,7 +192,14 @@ static int dumpMLIR(const std::string& namePrefix, std::vector<std::unique_ptr<F
 
         if (debug)
             pm.addNestedPass<mlir::toy::FuncOp>(std::make_unique<DumpFunctionPass>(
-                "After CanonicalizationPass", functionDumpMutex));
+                "After CanonicalizationPass; Before CSE", functionDumpMutex));
+
+        // Add a run of CSE
+        pm.addNestedPass<mlir::toy::FuncOp>(mlir::createCSEPass());
+
+        if (debug)
+            pm.addNestedPass<mlir::toy::FuncOp>(std::make_unique<DumpFunctionPass>(
+                "After CSE", functionDumpMutex));
 
         if (mlir::failed(pm.run(module)))
             return 4;
