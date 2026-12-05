@@ -13,6 +13,8 @@
 #include <string>
 #include <vector>
 
+#include "mlir/Dialect/Func/Extensions/InlinerExtension.h"
+#include "mlir/IR/DialectRegistry.h"
 #include "mlir/IR/MLIRContext.h"
 #include "mlir/Pass/PassManager.h"
 #include "mlir/Transforms/Passes.h"
@@ -25,6 +27,7 @@
 #include "MLIRGen.h"
 #include "parser.h"
 #include "ShapeInferencePass.h"
+#include "ToyToAffineLoweringPass.h"
 
 std::unique_ptr<llvm::FunctionPassManager> TheFPM;
 std::unique_ptr<llvm::LoopAnalysisManager> TheLAM;
@@ -34,17 +37,22 @@ std::unique_ptr<llvm::ModuleAnalysisManager> TheMAM;
 
 std::ifstream inputFile;
 static std::filesystem::path fileName;
+std::mutex functionDumpMutex;
 static bool optimize = false;
 bool debug = false;
 bool ast_dump = false;
 static bool canonicalize = true;
 static bool opt_inline = true;
 static bool shape_inference = true;
+static bool cse = true;
+static bool affine_lowering = false;
 
 enum {
     OPT_CANONICALIZE = 256,
     OPT_INLINE,
     OPT_SHAPE_INFERENCE,
+    OPT_CSE,
+    OPT_AFFINE_LOWERING,
 };
 static struct option long_options[] = {
     {"help",            no_argument,        nullptr, 'h'},
@@ -54,6 +62,8 @@ static struct option long_options[] = {
     {"canonicalize",    required_argument,  nullptr, OPT_CANONICALIZE},
     {"inline",          required_argument,  nullptr, OPT_INLINE},
     {"shape-inference", required_argument,  nullptr, OPT_SHAPE_INFERENCE},
+    {"cse",             required_argument,  nullptr, OPT_CSE},
+    {"affine-lowering", required_argument,  nullptr, OPT_AFFINE_LOWERING},
     {nullptr,           no_argument,        nullptr, 0}
 };
 
@@ -91,19 +101,24 @@ static bool parseOptions(int argc, char* argv[]) {
                 ast_dump = true;
                 break;
             case OPT_CANONICALIZE:
-                if (!parseYesNoOptions(canonicalize, long_options[optionIndex])) {
+                if (!parseYesNoOptions(canonicalize, long_options[optionIndex]))
                     return false;
-                }
                 break;
             case OPT_INLINE:
-                if (!parseYesNoOptions(opt_inline, long_options[optionIndex])) {
+                if (!parseYesNoOptions(opt_inline, long_options[optionIndex]))
                     return false;
-                }
                 break;
             case OPT_SHAPE_INFERENCE:
-                if (!parseYesNoOptions(shape_inference, long_options[optionIndex])) {
+                if (!parseYesNoOptions(shape_inference, long_options[optionIndex]))
                     return false;
-                }
+                break;
+            case OPT_CSE:
+                if (!parseYesNoOptions(cse, long_options[optionIndex]))
+                    return false;
+                break;
+            case OPT_AFFINE_LOWERING:
+                if (!parseYesNoOptions(affine_lowering, long_options[optionIndex]))
+                    return false;
                 break;
             default:
                 printUsage(argc, argv);
@@ -141,7 +156,12 @@ static int dumpMLIR(const std::string& namePrefix, std::vector<std::unique_ptr<F
     const std::string outputFile = namePrefix + ".mlir";
     std::cerr << "Writing module to: " << outputFile << std::endl;
 
-    mlir::MLIRContext context;
+    // Register dialect extensions (e.g. the func dialect's inliner interface before creating the context so they're
+    // attached when dialects load.
+    mlir::DialectRegistry registry;
+    mlir::func::registerInlinerExtension(registry);
+
+    mlir::MLIRContext context(registry);
     // Load our Dialect in this MLIR Context.
     context.getOrLoadDialect<mlir::toy::ToyDialect>();
 
@@ -149,19 +169,15 @@ static int dumpMLIR(const std::string& namePrefix, std::vector<std::unique_ptr<F
     if (!module)
         return 1;
 
-    // Mutex for serializing DumpFunctionPass
-    std::mutex functionDumpMutex;
+    mlir::PassManager pm(module->getName());
+    // Apply any generic pass manager command line options and run the pipeline.
+    // if (mlir::failed(mlir::applyPassManagerCLOptions(pm)))
+    // return 4;
+
+    if (debug)
+        pm.addNestedPass<mlir::toy::FuncOp>(std::make_unique<DumpFunctionPass>("Before Optimizer Passes"));
 
     if (optimize) {
-        mlir::PassManager pm(module->getName());
-        // Apply any generic pass manager command line options and run the pipeline.
-        // if (mlir::failed(mlir::applyPassManagerCLOptions(pm)))
-        //     return 4;
-
-        if (debug)
-            pm.addNestedPass<mlir::toy::FuncOp>(std::make_unique<DumpFunctionPass>(
-                "Before InlinerPass", functionDumpMutex));
-
         // Inline into main when it exists. Without a main function, the
         // inliner can remove otherwise unreferenced private functions.
         bool hasMain = false;
@@ -176,7 +192,7 @@ static int dumpMLIR(const std::string& namePrefix, std::vector<std::unique_ptr<F
 
         if (debug)
             pm.addNestedPass<mlir::toy::FuncOp>(std::make_unique<DumpFunctionPass>(
-                "After InlinerPass; Before ShapeInferencePass", functionDumpMutex));
+                "After InlinerPass; Before ShapeInferencePass"));
 
         // Add the tensor shape inference pass
         if (shape_inference)
@@ -184,7 +200,7 @@ static int dumpMLIR(const std::string& namePrefix, std::vector<std::unique_ptr<F
 
         if (debug)
             pm.addNestedPass<mlir::toy::FuncOp>(std::make_unique<DumpFunctionPass>(
-                "After ShapeInferencePass; Before CanonicalizationPass", functionDumpMutex));
+                "After ShapeInferencePass; Before CanonicalizationPass"));
 
         // Add a run of the canonicalizer to optimize the mlir module.
         if (canonicalize)
@@ -192,18 +208,23 @@ static int dumpMLIR(const std::string& namePrefix, std::vector<std::unique_ptr<F
 
         if (debug)
             pm.addNestedPass<mlir::toy::FuncOp>(std::make_unique<DumpFunctionPass>(
-                "After CanonicalizationPass; Before CSE", functionDumpMutex));
+                "After CanonicalizationPass; Before CSE"));
 
         // Add a run of CSE
-        pm.addNestedPass<mlir::toy::FuncOp>(mlir::createCSEPass());
+        if (cse)
+            pm.addNestedPass<mlir::toy::FuncOp>(mlir::createCSEPass());
 
         if (debug)
             pm.addNestedPass<mlir::toy::FuncOp>(std::make_unique<DumpFunctionPass>(
-                "After CSE", functionDumpMutex));
-
-        if (mlir::failed(pm.run(module)))
-            return 4;
+                "After CSE; Before Affine Lowering"));
     }
+
+    // Affine lowering
+    if (affine_lowering)
+        pm.addPass(std::make_unique<ToyToAffineLoweringPass>());
+
+    if (mlir::failed(pm.run(module)))
+        return 4;
 
     std::error_code error;
     llvm::raw_fd_ostream output(outputFile, error);
@@ -227,6 +248,8 @@ int main(int argc, char *argv[]) {
         std::cerr << "Failed to open file: " << argv[1] << std::endl;
         return 1;
     }
+
+    llvm::dbgs().enable_colors(true);
 
     getNextToken();
     bool done = false;

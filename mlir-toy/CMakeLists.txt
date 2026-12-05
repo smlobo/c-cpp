@@ -25,6 +25,7 @@ add_executable(mlir-toyc
         src/ReshapeOpCanonicalization.cpp
         src/ShapeInferencePass.cpp
         src/DumpFunctionPass.cpp
+        src/ToyToAffineLoweringPass.cpp
 )
 
 target_compile_features(mlir-toyc PRIVATE cxx_std_20)
@@ -77,6 +78,11 @@ set(MLIR_LINK_LIBRARIES
         MLIRRewritePDL
         MLIRAnalysis
         MLIRSideEffectInterfaces
+        MLIRAffineDialect
+        MLIRArithDialect
+        MLIRFuncDialect
+        MLIRFuncInlinerExtension
+        MLIRMemRefDialect
 )
 
 foreach(LLVMLIB ${LLVM_LIBNAMES})

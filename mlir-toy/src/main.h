@@ -12,6 +12,7 @@
 #include "llvm/IR/PassManager.h"
 
 extern std::ifstream inputFile;
+extern std::mutex functionDumpMutex;
 extern bool debug;
 extern bool ast_dump;
 

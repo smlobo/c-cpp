@@ -12,10 +12,9 @@
 class DumpFunctionPass : public mlir::PassWrapper<DumpFunctionPass, mlir::OperationPass<mlir::toy::FuncOp>> {
 private:
     const char *label;
-    std::mutex& mutex;
 
 public:
-    explicit DumpFunctionPass(const char *label, std::mutex& mutex) : label(label), mutex(mutex) {}
+    explicit DumpFunctionPass(const char *label) : label(label) {}
 
 protected:
     void runOnOperation() override;
