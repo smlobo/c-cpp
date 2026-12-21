@@ -56,9 +56,8 @@ static void lowerOpToLoops(mlir::Operation *op, mlir::PatternRewriter &rewriter,
 struct ConstantOpLowering : public mlir::OpConversionPattern<mlir::toy::ConstantOp> {
     using mlir::OpConversionPattern<mlir::toy::ConstantOp>::OpConversionPattern;
 
-    llvm::LogicalResult
-    matchAndRewrite(mlir::toy::ConstantOp op, OpAdaptor adaptor,
-                    mlir::ConversionPatternRewriter &rewriter) const final {
+    llvm::LogicalResult matchAndRewrite(mlir::toy::ConstantOp op, OpAdaptor adaptor,
+                                        mlir::ConversionPatternRewriter &rewriter) const final {
         mlir::DenseElementsAttr constantValue = op.getValue();
         mlir::Location loc = op.getLoc();
 
@@ -128,9 +127,8 @@ struct ConstantOpLowering : public mlir::OpConversionPattern<mlir::toy::Constant
 struct TransposeOpLowering : public mlir::OpConversionPattern<mlir::toy::TransposeOp> {
     using mlir::OpConversionPattern<mlir::toy::TransposeOp>::OpConversionPattern;
 
-    llvm::LogicalResult
-    matchAndRewrite(mlir::toy::TransposeOp op, OpAdaptor adaptor,
-                    mlir::ConversionPatternRewriter &rewriter) const final {
+    llvm::LogicalResult matchAndRewrite(mlir::toy::TransposeOp op, OpAdaptor adaptor,
+                                        mlir::ConversionPatternRewriter &rewriter) const final {
         auto loc = op->getLoc();
         lowerOpToLoops(op, rewriter,
             [&](mlir::OpBuilder &builder, mlir::ValueRange loopIvs) {
@@ -144,13 +142,37 @@ struct TransposeOpLowering : public mlir::OpConversionPattern<mlir::toy::Transpo
     }
 };
 
+/// Lower binary ops (`toy.mul` & `toy.add`) operations to an affine loop nest.
+template <typename ToyBinaryOp, typename ArithBinaryOp>
+struct BinaryOpLowering : public mlir::OpConversionPattern<ToyBinaryOp> {
+    using mlir::OpConversionPattern<ToyBinaryOp>::OpConversionPattern;
+    using OpAdaptor = typename mlir::OpConversionPattern<ToyBinaryOp>::OpAdaptor;
+
+    llvm::LogicalResult matchAndRewrite(ToyBinaryOp op, OpAdaptor adaptor,
+                                        mlir::ConversionPatternRewriter &rewriter) const final {
+        auto loc = op->getLoc();
+        lowerOpToLoops(op, rewriter,
+            [&](mlir::OpBuilder &builder, mlir::ValueRange loopIvs) {
+            mlir::Value lhs = adaptor.getLhs();
+            mlir::Value rhs = adaptor.getRhs();
+
+            // Perform the binary op on  the elements by generating loads for the lhs & rhs
+            auto lhsLoad = mlir::affine::AffineLoadOp::create(builder, loc, lhs, loopIvs);
+            auto rhsLoad = mlir::affine::AffineLoadOp::create(builder, loc, rhs, loopIvs);
+            return ArithBinaryOp::create(builder, loc, lhsLoad, rhsLoad);
+        });
+        return llvm::success();
+    }
+};
+using MulOpLowering = BinaryOpLowering<mlir::toy::MulOp, mlir::arith::MulFOp>;
+using AddOpLowering = BinaryOpLowering<mlir::toy::AddOp, mlir::arith::AddFOp>;
+
 /// Lower the `toy.func` operation to a `func.func`
 struct FuncOpLowering : public mlir::OpConversionPattern<mlir::toy::FuncOp> {
     using OpConversionPattern<mlir::toy::FuncOp>::OpConversionPattern;
 
-    llvm::LogicalResult
-    matchAndRewrite(mlir::toy::FuncOp op, OpAdaptor adaptor,
-                    mlir::ConversionPatternRewriter &rewriter) const final {
+    llvm::LogicalResult matchAndRewrite(mlir::toy::FuncOp op, OpAdaptor adaptor,
+                                        mlir::ConversionPatternRewriter &rewriter) const final {
         // We only lower the main function as we expect that all other functions have been inlined.
         if (op.getName() != "main")
             return llvm::failure();
@@ -185,9 +207,8 @@ struct FuncOpLowering : public mlir::OpConversionPattern<mlir::toy::FuncOp> {
 struct ReturnOpLowering : public mlir::OpConversionPattern<mlir::toy::ReturnOp> {
     using OpConversionPattern<mlir::toy::ReturnOp>::OpConversionPattern;
 
-    llvm::LogicalResult
-    matchAndRewrite(mlir::toy::ReturnOp op, OpAdaptor adaptor,
-                    mlir::ConversionPatternRewriter &rewriter) const final {
+    llvm::LogicalResult matchAndRewrite(mlir::toy::ReturnOp op, OpAdaptor adaptor,
+                                        mlir::ConversionPatternRewriter &rewriter) const final {
         // During this lowering, we expect that all function calls have been inlined.
         if (op.hasOperand())
             return llvm::failure();
@@ -210,9 +231,8 @@ struct ReturnOpLowering : public mlir::OpConversionPattern<mlir::toy::ReturnOp> 
 struct PrintOpLowering : public mlir::OpConversionPattern<mlir::toy::PrintOp> {
     using OpConversionPattern<mlir::toy::PrintOp>::OpConversionPattern;
 
-    llvm::LogicalResult
-    matchAndRewrite(mlir::toy::PrintOp op, OpAdaptor adaptor,
-                    mlir::ConversionPatternRewriter &rewriter) const final {
+    llvm::LogicalResult matchAndRewrite(mlir::toy::PrintOp op, OpAdaptor adaptor,
+                                        mlir::ConversionPatternRewriter &rewriter) const final {
 
         // We don't lower "toy.print" in this pass, but we need to update its operands.
         rewriter.modifyOpInPlace(op, [&] {
@@ -261,6 +281,8 @@ void ToyToAffineLoweringPass::runOnOperation() {
     patterns.add<ReturnOpLowering>(&getContext());
     patterns.add<ConstantOpLowering>(&getContext());
     patterns.add<PrintOpLowering>(&getContext());
+    patterns.add<MulOpLowering>(&getContext());
+    patterns.add<AddOpLowering>(&getContext());
 
     // Apply the patterns
     if (mlir::failed(mlir::applyPartialConversion(getOperation(), target, std::move(patterns))))
