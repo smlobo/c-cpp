@@ -14,6 +14,7 @@
 #include <vector>
 
 #include <mlir/Dialect/Affine/IR/AffineOps.h>
+#include "mlir/Dialect/Affine/Transforms/Passes.h"
 #include "mlir/Dialect/Func/Extensions/InlinerExtension.h"
 #include <mlir/Dialect/Func/IR/FuncOps.h>
 #include "mlir/IR/DialectRegistry.h"
@@ -177,7 +178,7 @@ static int dumpMLIR(const std::string& namePrefix, std::vector<std::unique_ptr<F
     // return 4;
 
     if (debug)
-        pm.addNestedPass<mlir::toy::FuncOp>(std::make_unique<DumpFunctionPass>("Before any pass"));
+        pm.addPass(std::make_unique<DumpFunctionPass>("Before any pass"));
 
     if (optimize) {
         // Inline into main when it exists. Without a main function, the
@@ -192,7 +193,7 @@ static int dumpMLIR(const std::string& namePrefix, std::vector<std::unique_ptr<F
         if (opt_inline && hasMain) {
             pm.addPass(mlir::createInlinerPass());
             if (debug)
-                pm.addNestedPass<mlir::toy::FuncOp>(std::make_unique<DumpFunctionPass>("After Inlining"));
+                pm.addPass(std::make_unique<DumpFunctionPass>("After Inlining"));
         }
     }
 
@@ -200,7 +201,7 @@ static int dumpMLIR(const std::string& namePrefix, std::vector<std::unique_ptr<F
     if (shape_inference) {
         pm.addNestedPass<mlir::toy::FuncOp>(std::make_unique<ShapeInferencePass>());
         if (debug)
-            pm.addNestedPass<mlir::toy::FuncOp>(std::make_unique<DumpFunctionPass>("After ShapeInferencePass"));
+            pm.addPass(std::make_unique<DumpFunctionPass>("After ShapeInferencePass"));
     }
 
     if (optimize) {
@@ -208,14 +209,14 @@ static int dumpMLIR(const std::string& namePrefix, std::vector<std::unique_ptr<F
         if (canonicalize) {
             pm.addNestedPass<mlir::toy::FuncOp>(mlir::createCanonicalizerPass());
             if (debug)
-                pm.addNestedPass<mlir::toy::FuncOp>(std::make_unique<DumpFunctionPass>("After Canonicalization"));
+                pm.addPass(std::make_unique<DumpFunctionPass>("After Canonicalization"));
         }
 
         // Add a run of CSE
         if (cse) {
             pm.addNestedPass<mlir::toy::FuncOp>(mlir::createCSEPass());
             if (debug)
-                pm.addNestedPass<mlir::toy::FuncOp>(std::make_unique<DumpFunctionPass>("After CSE"));
+                pm.addPass(std::make_unique<DumpFunctionPass>("After CSE"));
         }
     }
 
@@ -223,16 +224,28 @@ static int dumpMLIR(const std::string& namePrefix, std::vector<std::unique_ptr<F
     if (affine_lowering) {
         pm.addPass(std::make_unique<ToyToAffineLoweringPass>());
         if (debug)
-            pm.addNestedPass<mlir::func::FuncOp>(std::make_unique<DumpFunctionPass>("After Affine Lowering"));
+            pm.addPass(std::make_unique<DumpFunctionPass>("After Affine Lowering"));
     }
 
     if (optimize) {
+        // Canonicalizer for mlir::func dialect
+        if (canonicalize) {
+            pm.addNestedPass<mlir::func::FuncOp>(mlir::createCanonicalizerPass());
+            if (debug)
+                pm.addPass(std::make_unique<DumpFunctionPass>("After `mlir::func` Canonicalization"));
+        }
         // Add a run of mlir::func CSE
         if (cse) {
             pm.addNestedPass<mlir::func::FuncOp>(mlir::createCSEPass());
             if (debug)
-                pm.addNestedPass<mlir::func::FuncOp>(std::make_unique<DumpFunctionPass>("After `mlir::func` CSE"));
+                pm.addPass(std::make_unique<DumpFunctionPass>("After `mlir::func` CSE"));
         }
+        pm.addNestedPass<mlir::func::FuncOp>(mlir::affine::createLoopFusionPass());
+        if (debug)
+            pm.addPass(std::make_unique<DumpFunctionPass>("After Affine Loop Fusion"));
+        pm.addNestedPass<mlir::func::FuncOp>(mlir::affine::createAffineScalarReplacementPass());
+        if (debug)
+            pm.addPass(std::make_unique<DumpFunctionPass>("After Affine Scalar Replacement"));
     }
 
     if (mlir::failed(pm.run(module)))

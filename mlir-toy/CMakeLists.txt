@@ -83,6 +83,7 @@ set(MLIR_LINK_LIBRARIES
         MLIRFuncDialect
         MLIRFuncInlinerExtension
         MLIRMemRefDialect
+        MLIRAffineTransforms
 )
 
 foreach(LLVMLIB ${LLVM_LIBNAMES})
