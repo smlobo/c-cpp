@@ -11,5 +11,5 @@ void DumpFunctionPass::runOnOperation() {
     llvm::errs().changeColor(llvm::raw_ostream::BRIGHT_YELLOW, true);
     llvm::errs() << "\n--- " << label << " ---\n";
     llvm::errs().resetColor();
-    getOperation().dump();
+    getOperation()->dump();
 }

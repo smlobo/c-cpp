@@ -130,14 +130,25 @@ struct TransposeOpLowering : public mlir::OpConversionPattern<mlir::toy::Transpo
     llvm::LogicalResult matchAndRewrite(mlir::toy::TransposeOp op, OpAdaptor adaptor,
                                         mlir::ConversionPatternRewriter &rewriter) const final {
         auto loc = op->getLoc();
+        mlir::Operation* created = nullptr;
         lowerOpToLoops(op, rewriter,
             [&](mlir::OpBuilder &builder, mlir::ValueRange loopIvs) {
             mlir::Value input = adaptor.getInput();
 
             // Transpose the elements by generating a load from the reverse indices.
             llvm::SmallVector<mlir::Value, 2> reverseIvs(llvm::reverse(loopIvs));
-            return mlir::affine::AffineLoadOp::create(builder, loc, input, reverseIvs);
+            auto affineLoadOp = mlir::affine::AffineLoadOp::create(builder, loc, input, reverseIvs);
+            created = affineLoadOp;
+            return affineLoadOp;
         });
+
+        if (debug) {
+            llvm::dbgs().changeColor(llvm::raw_ostream::BRIGHT_GREEN);
+            llvm::dbgs() << "  [TransposeOpLowering]";
+            llvm::dbgs().resetColor();
+            llvm::dbgs() << " op in affine loop: " << *created << "\n";
+        }
+
         return llvm::success();
     }
 };
@@ -151,6 +162,7 @@ struct BinaryOpLowering : public mlir::OpConversionPattern<ToyBinaryOp> {
     llvm::LogicalResult matchAndRewrite(ToyBinaryOp op, OpAdaptor adaptor,
                                         mlir::ConversionPatternRewriter &rewriter) const final {
         auto loc = op->getLoc();
+        mlir::Operation* created = nullptr;
         lowerOpToLoops(op, rewriter,
             [&](mlir::OpBuilder &builder, mlir::ValueRange loopIvs) {
             mlir::Value lhs = adaptor.getLhs();
@@ -159,8 +171,18 @@ struct BinaryOpLowering : public mlir::OpConversionPattern<ToyBinaryOp> {
             // Perform the binary op on  the elements by generating loads for the lhs & rhs
             auto lhsLoad = mlir::affine::AffineLoadOp::create(builder, loc, lhs, loopIvs);
             auto rhsLoad = mlir::affine::AffineLoadOp::create(builder, loc, rhs, loopIvs);
-            return ArithBinaryOp::create(builder, loc, lhsLoad, rhsLoad);
+            auto binaryOp = ArithBinaryOp::create(builder, loc, lhsLoad, rhsLoad);
+            created = binaryOp;
+            return binaryOp;
         });
+
+        if (debug) {
+            llvm::dbgs().changeColor(llvm::raw_ostream::BRIGHT_CYAN);
+            llvm::dbgs() << "  [BinaryOpLowering]";
+            llvm::dbgs().resetColor();
+            llvm::dbgs() << " op in affine loop: " << *created << "\n";
+        }
+
         return llvm::success();
     }
 };

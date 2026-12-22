@@ -13,7 +13,9 @@
 #include <string>
 #include <vector>
 
+#include <mlir/Dialect/Affine/IR/AffineOps.h>
 #include "mlir/Dialect/Func/Extensions/InlinerExtension.h"
+#include <mlir/Dialect/Func/IR/FuncOps.h>
 #include "mlir/IR/DialectRegistry.h"
 #include "mlir/IR/MLIRContext.h"
 #include "mlir/Pass/PassManager.h"
@@ -175,7 +177,7 @@ static int dumpMLIR(const std::string& namePrefix, std::vector<std::unique_ptr<F
     // return 4;
 
     if (debug)
-        pm.addNestedPass<mlir::toy::FuncOp>(std::make_unique<DumpFunctionPass>("Before Optimizer Passes"));
+        pm.addNestedPass<mlir::toy::FuncOp>(std::make_unique<DumpFunctionPass>("Before any pass"));
 
     if (optimize) {
         // Inline into main when it exists. Without a main function, the
@@ -187,41 +189,51 @@ static int dumpMLIR(const std::string& namePrefix, std::vector<std::unique_ptr<F
                 break;
             }
         }
-        if (opt_inline && hasMain)
+        if (opt_inline && hasMain) {
             pm.addPass(mlir::createInlinerPass());
+            if (debug)
+                pm.addNestedPass<mlir::toy::FuncOp>(std::make_unique<DumpFunctionPass>("After Inlining"));
+        }
+    }
 
+    // Add the tensor shape inference pass
+    if (shape_inference) {
+        pm.addNestedPass<mlir::toy::FuncOp>(std::make_unique<ShapeInferencePass>());
         if (debug)
-            pm.addNestedPass<mlir::toy::FuncOp>(std::make_unique<DumpFunctionPass>(
-                "After InlinerPass; Before ShapeInferencePass"));
+            pm.addNestedPass<mlir::toy::FuncOp>(std::make_unique<DumpFunctionPass>("After ShapeInferencePass"));
+    }
 
-        // Add the tensor shape inference pass
-        if (shape_inference)
-            pm.addNestedPass<mlir::toy::FuncOp>(std::make_unique<ShapeInferencePass>());
-
-        if (debug)
-            pm.addNestedPass<mlir::toy::FuncOp>(std::make_unique<DumpFunctionPass>(
-                "After ShapeInferencePass; Before CanonicalizationPass"));
-
+    if (optimize) {
         // Add a run of the canonicalizer to optimize the mlir module.
-        if (canonicalize)
+        if (canonicalize) {
             pm.addNestedPass<mlir::toy::FuncOp>(mlir::createCanonicalizerPass());
-
-        if (debug)
-            pm.addNestedPass<mlir::toy::FuncOp>(std::make_unique<DumpFunctionPass>(
-                "After CanonicalizationPass; Before CSE"));
+            if (debug)
+                pm.addNestedPass<mlir::toy::FuncOp>(std::make_unique<DumpFunctionPass>("After Canonicalization"));
+        }
 
         // Add a run of CSE
-        if (cse)
+        if (cse) {
             pm.addNestedPass<mlir::toy::FuncOp>(mlir::createCSEPass());
-
-        if (debug)
-            pm.addNestedPass<mlir::toy::FuncOp>(std::make_unique<DumpFunctionPass>(
-                "After CSE; Before Affine Lowering"));
+            if (debug)
+                pm.addNestedPass<mlir::toy::FuncOp>(std::make_unique<DumpFunctionPass>("After CSE"));
+        }
     }
 
     // Affine lowering
-    if (affine_lowering)
+    if (affine_lowering) {
         pm.addPass(std::make_unique<ToyToAffineLoweringPass>());
+        if (debug)
+            pm.addNestedPass<mlir::func::FuncOp>(std::make_unique<DumpFunctionPass>("After Affine Lowering"));
+    }
+
+    if (optimize) {
+        // Add a run of mlir::func CSE
+        if (cse) {
+            pm.addNestedPass<mlir::func::FuncOp>(mlir::createCSEPass());
+            if (debug)
+                pm.addNestedPass<mlir::func::FuncOp>(std::make_unique<DumpFunctionPass>("After `mlir::func` CSE"));
+        }
+    }
 
     if (mlir::failed(pm.run(module)))
         return 4;

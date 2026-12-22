@@ -12,15 +12,12 @@ module {
     affine.store %cst_2, %alloc_1[%c1] : memref<3xf64>
     %cst_3 = arith.constant 3.000000e+00 : f64
     affine.store %cst_3, %alloc_1[%c2] : memref<3xf64>
-    %c0_4 = arith.constant 0 : index
-    %c1_5 = arith.constant 1 : index
-    %c2_6 = arith.constant 2 : index
-    %cst_7 = arith.constant 4.000000e+00 : f64
-    affine.store %cst_7, %alloc_0[%c0_4] : memref<3xf64>
-    %cst_8 = arith.constant 5.000000e+00 : f64
-    affine.store %cst_8, %alloc_0[%c1_5] : memref<3xf64>
-    %cst_9 = arith.constant 6.000000e+00 : f64
-    affine.store %cst_9, %alloc_0[%c2_6] : memref<3xf64>
+    %cst_4 = arith.constant 4.000000e+00 : f64
+    affine.store %cst_4, %alloc_0[%c0] : memref<3xf64>
+    %cst_5 = arith.constant 5.000000e+00 : f64
+    affine.store %cst_5, %alloc_0[%c1] : memref<3xf64>
+    %cst_6 = arith.constant 6.000000e+00 : f64
+    affine.store %cst_6, %alloc_0[%c2] : memref<3xf64>
     affine.for %arg0 = 0 to 3 {
       %0 = affine.load %alloc_1[%arg0] : memref<3xf64>
       %1 = affine.load %alloc_0[%arg0] : memref<3xf64>

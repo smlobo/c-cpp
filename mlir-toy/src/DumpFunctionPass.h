@@ -9,7 +9,7 @@
 
 #include <mlir/Pass/Pass.h>
 
-class DumpFunctionPass : public mlir::PassWrapper<DumpFunctionPass, mlir::OperationPass<mlir::toy::FuncOp>> {
+class DumpFunctionPass : public mlir::PassWrapper<DumpFunctionPass, mlir::OperationPass<>> {
 private:
     const char *label;
 
