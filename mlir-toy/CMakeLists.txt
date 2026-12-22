@@ -62,28 +62,28 @@ target_include_directories(mlir-toyc
                 ${MLIR_BUILD_INCLUDE} ${CMAKE_CURRENT_BINARY_DIR}/include)
 
 set(MLIR_LINK_LIBRARIES
-        MLIRSupport
-        MLIRIR
-        MLIRFunctionInterfaces
+        MLIRAffineDialect
+        MLIRAffineTransforms
+        MLIRAnalysis
+        MLIRArithDialect
         MLIRCallInterfaces
         MLIRCastInterfaces
-        MLIRPass
-        MLIRTransforms
-        MLIRTransformUtils
         MLIRControlFlowInterfaces
-        MLIRRewrite
-        MLIRPDLToPDLInterp
-        MLIRPDLInterpDialect
-        MLIRPDLDialect
-        MLIRRewritePDL
-        MLIRAnalysis
-        MLIRSideEffectInterfaces
-        MLIRAffineDialect
-        MLIRArithDialect
         MLIRFuncDialect
         MLIRFuncInlinerExtension
+        MLIRFunctionInterfaces
+        MLIRIR
         MLIRMemRefDialect
-        MLIRAffineTransforms
+        MLIRPass
+        MLIRPDLDialect
+        MLIRPDLInterpDialect
+        MLIRPDLToPDLInterp
+        MLIRRewrite
+        MLIRRewritePDL
+        MLIRSideEffectInterfaces
+        MLIRSupport
+        MLIRTransforms
+        MLIRTransformUtils
 )
 
 foreach(LLVMLIB ${LLVM_LIBNAMES})
