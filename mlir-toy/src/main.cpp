@@ -17,6 +17,7 @@
 #include "mlir/Dialect/Affine/Transforms/Passes.h"
 #include "mlir/Dialect/Func/Extensions/InlinerExtension.h"
 #include <mlir/Dialect/Func/IR/FuncOps.h>
+#include <mlir/Dialect/LLVMIR/Transforms/InlinerInterfaceImpl.h>
 #include "mlir/IR/DialectRegistry.h"
 #include "mlir/IR/MLIRContext.h"
 #include "mlir/Pass/PassManager.h"
@@ -31,6 +32,7 @@
 #include "parser.h"
 #include "ShapeInferencePass.h"
 #include "ToyToAffineLoweringPass.h"
+#include "ToyToLLVMLoweringPass.h"
 
 std::unique_ptr<llvm::FunctionPassManager> TheFPM;
 std::unique_ptr<llvm::LoopAnalysisManager> TheLAM;
@@ -49,6 +51,7 @@ static bool opt_inline = true;
 static bool shape_inference = true;
 static bool cse = true;
 static bool affine_lowering = false;
+static bool llvm_lowering = false;
 
 enum {
     OPT_CANONICALIZE = 256,
@@ -56,6 +59,7 @@ enum {
     OPT_SHAPE_INFERENCE,
     OPT_CSE,
     OPT_AFFINE_LOWERING,
+    OPT_LLVM_LOWERING,
 };
 static struct option long_options[] = {
     {"help",            no_argument,        nullptr, 'h'},
@@ -67,6 +71,7 @@ static struct option long_options[] = {
     {"shape-inference", required_argument,  nullptr, OPT_SHAPE_INFERENCE},
     {"cse",             required_argument,  nullptr, OPT_CSE},
     {"affine-lowering", required_argument,  nullptr, OPT_AFFINE_LOWERING},
+    {"llvm-lowering",   required_argument,  nullptr, OPT_LLVM_LOWERING},
     {nullptr,           no_argument,        nullptr, 0}
 };
 
@@ -123,6 +128,10 @@ static bool parseOptions(int argc, char* argv[]) {
                 if (!parseYesNoOptions(affine_lowering, long_options[optionIndex]))
                     return false;
                 break;
+            case OPT_LLVM_LOWERING:
+                if (!parseYesNoOptions(llvm_lowering, long_options[optionIndex]))
+                    return false;
+                break;
             default:
                 printUsage(argc, argv);
                 return false;
@@ -152,6 +161,10 @@ static bool parseOptions(int argc, char* argv[]) {
         return false;
     }
 
+    // Lowering to the LLVM dialect requires lowering to Affine
+    if (llvm_lowering)
+        affine_lowering = true;
+
     return true;
 }
 
@@ -163,6 +176,7 @@ static int dumpMLIR(const std::string& namePrefix, std::vector<std::unique_ptr<F
     // attached when dialects load.
     mlir::DialectRegistry registry;
     mlir::func::registerInlinerExtension(registry);
+    mlir::LLVM::registerInlinerInterface(registry);
 
     mlir::MLIRContext context(registry);
     // Load our Dialect in this MLIR Context.
@@ -246,6 +260,13 @@ static int dumpMLIR(const std::string& namePrefix, std::vector<std::unique_ptr<F
         pm.addNestedPass<mlir::func::FuncOp>(mlir::affine::createAffineScalarReplacementPass());
         if (debug)
             pm.addPass(std::make_unique<DumpFunctionPass>("After Affine Scalar Replacement"));
+    }
+
+    // LLVM Dialect lowering
+    if (llvm_lowering) {
+        pm.addPass(std::make_unique<ToyToLLVMLoweringPass>());
+        if (debug)
+            pm.addPass(std::make_unique<DumpFunctionPass>("After LLVM Lowering"));
     }
 
     if (mlir::failed(pm.run(module)))

@@ -26,6 +26,7 @@ add_executable(mlir-toyc
         src/ShapeInferencePass.cpp
         src/DumpFunctionPass.cpp
         src/ToyToAffineLoweringPass.cpp
+        src/ToyToLLVMLoweringPass.cpp
 )
 
 target_compile_features(mlir-toyc PRIVATE cxx_std_20)
@@ -63,6 +64,7 @@ target_include_directories(mlir-toyc
 
 set(MLIR_LINK_LIBRARIES
         MLIRAffineDialect
+        MLIRAffineToStandard
         MLIRAffineTransforms
         MLIRAnalysis
         MLIRArithDialect
@@ -71,15 +73,21 @@ set(MLIR_LINK_LIBRARIES
         MLIRControlFlowInterfaces
         MLIRFuncDialect
         MLIRFuncInlinerExtension
+        MLIRFuncToLLVM
         MLIRFunctionInterfaces
         MLIRIR
+        MLIRLLVMDialect
+        MLIRLLVMIRTransforms
+        MLIRLLVMCommonConversion
         MLIRMemRefDialect
+        MLIRMemRefToLLVM
         MLIRPass
         MLIRPDLDialect
         MLIRPDLInterpDialect
         MLIRPDLToPDLInterp
         MLIRRewrite
         MLIRRewritePDL
+        MLIRSCFToControlFlow
         MLIRSideEffectInterfaces
         MLIRSupport
         MLIRTransforms

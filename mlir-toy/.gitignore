@@ -1,4 +1,6 @@
 # toplevel LLVM IR & MLIR files only (typical testing)
 /*.ll
 /*.mlir
+/*.svg
+/*.mt
 

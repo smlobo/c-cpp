@@ -9,7 +9,7 @@
 
 #include <mlir/Pass/Pass.h>
 
-class ToyToAffineLoweringPass : public mlir::PassWrapper<ToyToAffineLoweringPass, mlir::OperationPass<mlir::ModuleOp>>{
+class ToyToAffineLoweringPass : public mlir::PassWrapper<ToyToAffineLoweringPass, mlir::OperationPass<mlir::ModuleOp>> {
 protected:
     void runOnOperation() override;
 

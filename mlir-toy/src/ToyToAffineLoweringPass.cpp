@@ -249,14 +249,14 @@ struct ReturnOpLowering : public mlir::OpConversionPattern<mlir::toy::ReturnOp> 
     }
 };
 
-/// Lower the `toy.return` operation to a `func.return`
+/// Lower the `toy.print` operation tensor operand to a memref operand
 struct PrintOpLowering : public mlir::OpConversionPattern<mlir::toy::PrintOp> {
     using OpConversionPattern<mlir::toy::PrintOp>::OpConversionPattern;
 
     llvm::LogicalResult matchAndRewrite(mlir::toy::PrintOp op, OpAdaptor adaptor,
                                         mlir::ConversionPatternRewriter &rewriter) const final {
 
-        // We don't lower "toy.print" in this pass, but we need to update its operands.
+        // We don't lower "toy.print" in this pass, but we need to update its tensor operand.
         rewriter.modifyOpInPlace(op, [&] {
             op->setOperands(adaptor.getOperands());
         });
