@@ -90,3 +90,4 @@ function(add_mlir_llvm_lowering_test name)
 endfunction()
 
 add_subdirectory(llvm-fusion)
+add_subdirectory(llvm-print)

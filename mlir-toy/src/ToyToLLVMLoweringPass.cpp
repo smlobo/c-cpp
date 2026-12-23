@@ -87,31 +87,45 @@ struct PrintOpLoweringToLLVM : public mlir::OpConversionPattern<mlir::toy::Print
         mlir::Value newLineCst = getOrCreateGlobalString(
             loc, rewriter, "nl", mlir::StringRef("\n\0", 2), parentModule);
 
+        // outer loop
+        mlir::scf::ForOp outerLoop;
+
         // Create a loop for each of the dimensions within the shape.
         mlir::SmallVector<mlir::Value, 4> loopIvs;
-        for (unsigned i = 0, e = memRefShape.size(); i != e; ++i) {
+        for (unsigned i = 0; i < memRefShape.size(); ++i) {
             auto lowerBound = mlir::arith::ConstantIndexOp::create(rewriter, loc, 0);
             auto upperBound = mlir::arith::ConstantIndexOp::create(rewriter, loc, memRefShape[i]);
             auto step = mlir::arith::ConstantIndexOp::create(rewriter, loc, 1);
             auto loop = mlir::scf::ForOp::create(rewriter, loc, lowerBound, upperBound, step);
-            for (mlir::Operation &nested : make_early_inc_range(*loop.getBody()))
-                rewriter.eraseOp(&nested);
+
+            // Save a pointer to the outer loop for the outermost newline
+            if (i == 0)
+                outerLoop = loop;
+
             loopIvs.push_back(loop.getInductionVar());
 
             // Terminate the loop body.
+            // Remove the auto inserted YieldOp (due to the SingleBlockImplicitTerminator<"scf::YieldOp"> trait)
+            rewriter.eraseOp(loop.getBody()->getTerminator());
             rewriter.setInsertionPointToEnd(loop.getBody());
-
             // Insert a newline after each of the inner dimensions of the shape.
-            if (i != e - 1)
+            if (i < memRefShape.size() - 1)
                 mlir::LLVM::CallOp::create(rewriter, loc, getPrintfType(context), printfRef, newLineCst);
             mlir::scf::YieldOp::create(rewriter, loc);
+
+            // Set to start for the next inner loop *or* load & printf
             rewriter.setInsertionPointToStart(loop.getBody());
         }
 
         // Generate a call to printf for the current element of the loop.
         auto elementLoad = mlir::memref::LoadOp::create(rewriter, loc, op.getInput(), loopIvs);
-        mlir::LLVM::CallOp::create(rewriter, loc, getPrintfType(context), printfRef,
+        auto callPrintf = mlir::LLVM::CallOp::create(rewriter, loc, getPrintfType(context), printfRef,
                              mlir::ArrayRef<mlir::Value>({formatSpecifierCst, elementLoad}));
+
+        // newline after outermost loop
+        if (outerLoop)
+            rewriter.setInsertionPointAfter(outerLoop);
+        mlir::LLVM::CallOp::create(rewriter, loc, getPrintfType(context), printfRef, newLineCst);
 
         // Notify the rewriter that this operation has been removed.
         rewriter.eraseOp(op);
@@ -120,7 +134,9 @@ struct PrintOpLoweringToLLVM : public mlir::OpConversionPattern<mlir::toy::Print
             llvm::errs().changeColor(llvm::raw_ostream::BRIGHT_BLUE);
             llvm::errs() << "  [PrintOpLoweringToLLVM] ";
             llvm::errs().resetColor();
-            llvm::errs() << memRefType << "\n";
+            llvm::errs() << "replace: " << op << "; with: " << callPrintf << ")\n";
+            if (outerLoop)
+                llvm::errs() << "  Nested scf.for: " << outerLoop << ")\n";
         }
 
         return llvm::success();
